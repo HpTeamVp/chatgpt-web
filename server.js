@@ -49,8 +49,11 @@ app.post("/api/chat", async (req, res) => {
     });
   }
 
-  const userMessage = req.body.message || req.body.prompt;
-  if (!userMessage || typeof userMessage !== "string") {
+  const rawMessages = Array.isArray(req.body.messages) ? req.body.messages : null;
+  const lastMsg = rawMessages && rawMessages.length ? rawMessages[rawMessages.length - 1] : null;
+  const msgFromHistory = lastMsg ? (typeof lastMsg.content === "string" ? lastMsg.content : (lastMsg.file?.name ? "[File: " + lastMsg.file.name + "]" : "")) : "";
+  const userMessage = (req.body.message || req.body.prompt || msgFromHistory || "").trim();
+  if (!userMessage) {
     return res.status(400).json({ error: "Thiếu nội dung tin nhắn." });
   }
 
@@ -60,7 +63,7 @@ app.post("/api/chat", async (req, res) => {
   try {
     const response = await ai.models.generateContent({
       model: systemConfig.model,
-      contents: userMessage,
+      contents: rawMessages && rawMessages.length ? rawMessages.filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim()).map(m => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })) : userMessage,
       config: {
         systemInstruction: systemConfig.systemInstruction
       }
