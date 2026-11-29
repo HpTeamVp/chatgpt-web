@@ -17,7 +17,7 @@ const ai = new GoogleGenAI();
 
 const systemConfig = {
   maintenance: false,
-  model: "gemini-2.5-flash",
+  model: "gemini-3.8-flash",
   systemInstruction: "Bạn là trợ lý AI thông minh, trả lời ngắn gọn, chính xác bằng tiếng Việt.",
   maxLogs: 50
 };
