@@ -1,115 +1,120 @@
-import express from "express";
-import cors from "cors";
-import dotenv from "dotenv";
-
-dotenv.config();
+const express = require('express');
+const path = require('path');
+const { GoogleGenAI } = require('@google/genai');
+require('dotenv').config();
 
 const app = express();
-app.use(cors());
-app.use(express.json({ limit: "10mb" }));
-app.use(express.static("public"));
+const PORT = process.env.PORT || 3000;
 
-app.post("/api/chat", async (req, res) => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+const ai = new GoogleGenAI();
+
+const systemConfig = {
+  maintenance: false,
+  model: 'gemini-2.5-flash',
+  systemInstruction: 'Bạn là trợ lý AI thông minh, trả lời ngắn gọn, chính xác bằng tiếng Việt.',
+  maxLogs: 50
+};
+
+const stats = {
+  startTime: new Date().toISOString(),
+  totalRequests: 0,
+  totalErrors: 0,
+  logs: []
+};
+
+function requireAdmin(req, res, next) {
+  const adminPass = process.env.ADMIN_PASSWORD || 'admin123';
+  const provided = req.headers['x-admin-password'];
+  if (!provided || provided !== adminPass) {
+    return res.status(401).json({ error: 'Sai mật khẩu Admin!' });
+  }
+  next();
+}
+
+app.get('/admin', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'admin.html'));
+});
+
+app.post('/api/chat', async (req, res) => {
+  if (systemConfig.maintenance) {
+    return res.status(503).json({
+      error: 'Hệ thống đang bảo trì bởi quản trị viên. Vui lòng quay lại sau!'
+    });
+  }
+
+  const userMessage = req.body.message || req.body.prompt;
+  if (!userMessage || typeof userMessage !== 'string') {
+    return res.status(400).json({ error: 'Thiếu nội dung tin nhắn.' });
+  }
+
+  stats.totalRequests += 1;
+  const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown';
 
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey.includes("dán_gemini_api_key")) {
-      return res.status(500).json({
-        error: "Chưa cấu hình GEMINI_API_KEY trong file .env."
-      });
-    }
-
-    const { messages } = req.body;
-    if (!Array.isArray(messages) || messages.length === 0) {
-      return res.status(400).json({ error: "Tin nhắn không hợp lệ." });
-    }
-
-    const cleanMessages = messages
-      .filter(
-        (m) =>
-          (m.role === "user" || m.role === "assistant") &&
-          ((typeof m.content === "string" && m.content.trim().length > 0) ||
-            (m.file && typeof m.file.name === "string"))
-      )
-      .slice(-10);
-
-    const contents = cleanMessages.map((m) => {
-      let textPart = (m.content || "").trim();
-
-      if (m.file && m.role === "user") {
-        if (m.file.isText && typeof m.file.textContent === "string") {
-          const trimmedFile = m.file.textContent.slice(0, 25000);
-          textPart =
-            `${textPart ? textPart + "\n\n" : ""}` +
-            `[File đính kèm: ${m.file.name}]\n\`\`\`\n${trimmedFile}\n\`\`\``;
-        } else {
-          textPart =
-            `${textPart ? textPart + "\n\n" : ""}` +
-            `[Người dùng đã đính kèm file: ${m.file.name} (${m.file.size || 0} bytes), nhưng đây là file không phải dạng văn bản thuần nên chưa đọc trực tiếp nội dung.]`;
-        }
+    const response = await ai.models.generateContent({
+      model: systemConfig.model,
+      contents: userMessage,
+      config: {
+        systemInstruction: systemConfig.systemInstruction
       }
-
-      return {
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: textPart || "Xin chào" }]
-      };
     });
 
-    const model = "gemini-3.5-flash-lite";
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const replyText = response.text || 'Không có phản hồi từ AI.';
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: controller.signal,
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [
-            {
-              text: "Trả lời rõ ràng, thân thiện bằng tiếng Việt. Khi viết code, luôn đặt trong khối ```ngôn_ngữ ... ```."
-            }
-          ]
-        },
-        contents,
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 2048
-        }
-      })
+    stats.logs.unshift({
+      time: new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+      ip,
+      prompt: userMessage.slice(0, 120),
+      reply: replyText.slice(0, 160),
+      status: 'OK'
     });
+    if (stats.logs.length > systemConfig.maxLogs) stats.logs.pop();
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      return res.status(response.status).json({
-        error: data.error?.message || "Lỗi khi gọi Gemini API."
-      });
-    }
-
-    const parts = data.candidates?.[0]?.content?.parts || [];
-    const reply =
-      parts
-        .map((p) => p.text || "")
-        .join("")
-        .trim() || "Không có phản hồi.";
-
-    res.json({ reply });
+    res.json({ reply: replyText, text: replyText });
   } catch (err) {
-    if (err.name === "AbortError") {
-      return res.status(504).json({
-        error: "Phản hồi quá lâu (quá 20s). Thử gửi lại nhé."
-      });
-    }
-    console.error("Server error:", err);
-    res.status(500).json({ error: "Lỗi kết nối từ server tới API." });
-  } finally {
-    clearTimeout(timer);
+    stats.totalErrors += 1;
+    stats.logs.unshift({
+      time: new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }),
+      ip,
+      prompt: userMessage.slice(0, 120),
+      reply: err.message,
+      status: 'ERROR'
+    });
+    if (stats.logs.length > systemConfig.maxLogs) stats.logs.pop();
+
+    res.status(500).json({ error: 'Lỗi gọi Gemini API: ' + err.message });
   }
 });
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Server chạy tại: http://localhost:${PORT}`);
+app.get('/api/admin/dashboard', requireAdmin, (req, res) => {
+  res.json({
+    config: systemConfig,
+    stats: {
+      startTime: stats.startTime,
+      totalRequests: stats.totalRequests,
+      totalErrors: stats.totalErrors,
+      hasApiKey: Boolean(process.env.GEMINI_API_KEY),
+      logs: stats.logs
+    }
+  });
+});
+
+app.post('/api/admin/config', requireAdmin, (req, res) => {
+  const { maintenance, model, systemInstruction } = req.body;
+  if (typeof maintenance === 'boolean') systemConfig.maintenance = maintenance;
+  if (typeof model === 'string' && model.trim()) systemConfig.model = model.trim();
+  if (typeof systemInstruction === 'string') systemConfig.systemInstruction = systemInstruction;
+  res.json({ success: true, config: systemConfig });
+});
+
+app.post('/api/admin/clear-logs', requireAdmin, (req, res) => {
+  stats.logs = [];
+  res.json({ success: true });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server đang chạy tại cổng ${PORT}`);
 });

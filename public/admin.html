@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Dashboard - ChatGPT Web</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --danger: #ef4444;
+      --success: #22c55e;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; margin-bottom: 16px;
+    }
+    h1, h2 { margin-top: 0; }
+    h1 { font-size: 1.4rem; display: flex; justify-content: space-between; align-items: center; }
+    h2 { font-size: 1.1rem; color: #e2e8f0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+    .stat-box {
+      background: #0f172a; border: 1px solid var(--border);
+      border-radius: 10px; padding: 14px;
+    }
+    .stat-label { font-size: 0.85rem; color: var(--muted); }
+    .stat-value { font-size: 1.5rem; font-weight: 700; margin-top: 4px; }
+    label { display: block; margin: 12px 0 6px; font-size: 0.9rem; color: var(--muted); }
+    input[type="password"], input[type="text"], select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text);
+      font-size: 0.95rem;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    button {
+      padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer;
+      font-weight: 600; font-size: 0.9rem; background: var(--primary); color: #fff;
+    }
+    button:hover { opacity: 0.92; }
+    button.danger { background: var(--danger); }
+    button.secondary { background: #334155; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 14px; }
+    .switch-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .switch-row input { width: 18px; height: 18px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { color: var(--muted); }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+    .badge.ok { background: rgba(34, 197, 94, 0.2); color: var(--success); }
+    .badge.err { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+    .hidden { display: none; }
+    .toast { position: fixed; bottom: 16px; right: 16px; background: var(--success); color: #052e16; padding: 10px 16px; border-radius: 8px; font-weight: 700; display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div id="loginBox" class="card" style="max-width: 420px; margin: 60px auto;">
+      <h2>Đăng nhập Quản trị viên</h2>
+      <p style="color: var(--muted); font-size: 0.9rem;">Quản lý hệ thống <strong>chatgpt-web-g2uv.onrender.com</strong></p>
+      <label for="adminPassInput">Mật khẩu Admin</label>
+      <input type="password" id="adminPassInput" placeholder="Nhập ADMIN_PASSWORD..." />
+      <div class="row">
+        <button onclick="login()" style="width: 100%;">Đăng nhập</button>
+      </div>
+      <p id="loginError" style="color: var(--danger); font-size: 0.85rem; margin-top: 10px;"></p>
+    </div>
+
+    <div id="dashboardBox" class="hidden">
+      <h1>
+        <span>Bảng điều khiển Admin</span>
+        <div class="row" style="margin-top: 0;">
+          <a href="/" style="color: var(--primary); text-decoration: none; font-size: 0.9rem;">← Về trang Chat</a>
+          <button class="secondary" onclick="logout()">Đăng xuất</button>
+        </div>
+      </h1>
+
+      <div class="card">
+        <h2>Tổng quan hệ thống</h2>
+        <div class="grid">
+          <div class="stat-box">
+            <div class="stat-label">Tổng lượt hỏi AI</div>
+            <div class="stat-value" id="statRequests">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Số lỗi API</div>
+            <div class="stat-value" id="statErrors" style="color: var(--danger);">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Trạng thái Gemini Key</div>
+            <div class="stat-value" id="statKey" style="font-size: 1.1rem;">-</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Khởi động lúc</div>
+            <div class="stat-value" id="statUptime" style="font-size: 0.95rem;">-</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Cấu hình AI & Trạng thái Web</h2>
+        <label for="modelSelect">Mô hình Gemini đang dùng</label>
+        <select id="modelSelect">
+          <option value="gemini-2.5-flash">gemini-2.5-flash (Nhanh, mặc định)</option>
+          <option value="gemini-2.5-pro">gemini-2.5-pro (Suy luận sâu)</option>
+          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+        </select>
+
+        <label for="systemPromptInput">Chỉ dẫn hệ thống (System Prompt cho toàn bộ người dùng)</label>
+        <textarea id="systemPromptInput" placeholder="Nhập tính cách hoặc quy tắc trả lời cho AI..."></textarea>
+
+        <div class="switch-row">
+          <input type="checkbox" id="maintenanceCheck" />
+          <label for="maintenanceCheck" style="margin: 0; color: var(--text);">Bật chế độ bảo trì (Tạm khóa người dùng gửi tin nhắn)</label>
+        </div>
+
+        <div class="row">
+          <button onclick="saveConfig()">Lưu cấu hình</button>
+          <button class="secondary" onclick="loadDashboard()">Làm mới dữ liệu</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <h2 style="margin: 0;">Nhật ký chat gần nhất (50 tin)</h2>
+          <button class="danger" onclick="clearLogs()">Xóa nhật ký</button>
+        </div>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian</th>
+                <th>IP</th>
+                <th>Câu hỏi</th>
+                <th>Phản hồi / Lỗi</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody id="logsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">Đã lưu thành công!</div>
+
+  <script>
+    let adminPassword = sessionStorage.getItem('adminPassword') || '';
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 2500);
+    }
+
+    async function login() {
+      const input = document.getElementById('adminPassInput').value.trim();
+      if (!input) return;
+      adminPassword = input;
+      const ok = await loadDashboard();
+      if (ok) {
+        sessionStorage.setItem('adminPassword', adminPassword);
+        document.getElementById('loginBox').classList.add('hidden');
+        document.getElementById('dashboardBox').classList.remove('hidden');
+        document.getElementById('loginError').textContent = '';
+      } else {
+        document.getElementById('loginError').textContent = 'Mật khẩu Admin không đúng!';
+        adminPassword = '';
+      }
+    }
+
+    function logout() {
+      sessionStorage.removeItem('adminPassword');
+      adminPassword = '';
+      location.reload();
+    }
+
+    async function loadDashboard() {
+      try {
+        const res = await fetch('/api/admin/dashboard', {
+          headers: { 'x-admin-password': adminPassword }
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+
+        document.getElementById('statRequests').textContent = data.stats.totalRequests;
+        document.getElementById('statErrors').textContent = data.stats.totalErrors;
+        document.getElementById('statKey').textContent = data.stats.hasApiKey ? 'Đã kết nối ✓' : 'Thiếu Key ✗';
+        document.getElementById('statKey').style.color = data.stats.hasApiKey ? 'var(--success)' : 'var(--danger)';
+        document.getElementById('statUptime').textContent = new Date(data.stats.startTime).toLocaleString('vi-VN');
+
+        document.getElementById('modelSelect').value = data.config.model;
+        document.getElementById('systemPromptInput').value = data.config.systemInstruction;
+        document.getElementById('maintenanceCheck').checked = data.config.maintenance;
+
+        const tbody = document.getElementById('logsBody');
+        tbody.innerHTML = '';
+        if (data.stats.logs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" style="color: var(--muted);">Chưa có lượt chat nào kể từ lần khởi động gần nhất.</td></tr>';
+        } else {
+          data.stats.logs.forEach(log => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+              <td>${log.time}</td>
+              <td>${log.ip}</td>
+              <td>${escapeHtml(log.prompt)}</td>
+              <td>${escapeHtml(log.reply)}</td>
+              <td><span class="badge ${log.status === 'OK' ? 'ok' : 'err'}">${log.status}</span></td>
+            `;
+            tbody.appendChild(tr);
+          });
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    async function saveConfig() {
+      const payload = {
+        model: document.getElementById('modelSelect').value,
+        systemInstruction: document.getElementById('systemPromptInput').value,
+        maintenance: document.getElementById('maintenanceCheck').checked
+      };
+      const res = await fetch('/api/admin/config', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-password': adminPassword
+        },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) showToast('Đã cập nhật cấu hình AI!');
+    }
+
+    async function clearLogs() {
+      const res = await fetch('/api/admin/clear-logs', {
+        method: 'POST',
+        headers: { 'x-admin-password': adminPassword }
+      });
+      if (res.ok) {
+        showToast('Đã xóa nhật ký!');
+        loadDashboard();
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    if (adminPassword) {
+      loadDashboard().then(ok => {
+        if (ok) {
+          document.getElementById('loginBox').classList.add('hidden');
+          document.getElementById('dashboardBox').classList.remove('hidden');
+        }
+      });
+    }
+  </script>
+</body>
+</html>
