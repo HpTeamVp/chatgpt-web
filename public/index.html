@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Termux AI Chat</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --card: #1e222b;
+      --code-bg: #0b0d10;
+      --user: #2563eb;
+      --border: #2c313d;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { font-size: 16px; }
+    .btn-new {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 12px;
+    }
+    .chat-box {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      margin-top: 18vh;
+    }
+    .empty h2 { color: var(--text); font-size: 20px; margin-bottom: 6px; }
+    .msg {
+      max-width: 88%;
+      padding: 11px 14px;
+      border-radius: 13px;
+      line-height: 1.5;
+      font-size: 15px;
+      word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--user);
+      color: #fff;
+      white-space: pre-wrap;
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: var(--card);
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+    .msg.error {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+      white-space: pre-wrap;
+    }
+    .text-part {
+      white-space: pre-wrap;
+    }
+    .code-block {
+      margin: 10px 0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--code-bg);
+    }
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 12px;
+      background: #141820;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .copy-btn {
+      background: #252b38;
+      color: var(--text);
+      border: 1px solid #384152;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: #313949; }
+    pre {
+      padding: 12px;
+      overflow-x: auto;
+      font-family: monospace;
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: #e5e7eb;
+    }
+    .file-badge {
+      display: inline-block;
+      margin-top: 8px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.14);
+      font-size: 12.5px;
+    }
+    footer {
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+    }
+    .attach-preview {
+      max-width: 820px;
+      margin: 0 auto 8px auto;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 6px 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .attach-preview.show { display: flex; }
+    .remove-file {
+      background: transparent;
+      color: #f87171;
+      border: none;
+      font-size: 13px;
+      cursor: pointer;
+      padding: 2px 6px;
+    }
+    .form {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .btn-file {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      height: 42px;
+      padding: 0 12px;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    textarea {
+      flex: 1;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 10px 12px;
+      font-size: 15px;
+      max-height: 140px;
+      resize: none;
+      outline: none;
+    }
+    .btn-send {
+      background: var(--accent);
+      color: #052016;
+      border: none;
+      border-radius: 11px;
+      padding: 0 16px;
+      height: 42px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-send:disabled { opacity: 0.5; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AI Chat (Termux)</h1>
+    <button id="newBtn" class="btn-new" type="button">+ Chat mới</button>
+  </header>
+
+  <main id="scroll">
+    <div id="box" class="chat-box">
+      <div id="empty" class="empty">
+        <h2>Sẵn sàng trò chuyện</h2>
+        <p>Nhập tin nhắn hoặc bấm 📎 để gửi file.</p>
+      </div>
+    </div>
+  </main>
+
+  <footer>
+    <div id="attachPreview" class="attach-preview">
+      <span id="attachName"></span>
+      <button id="removeFileBtn" class="remove-file" type="button">Xóa file</button>
+    </div>
+
+    <form id="form" class="form">
+      <input id="fileInput" type="file" hidden />
+      <button id="fileBtn" class="btn-file" type="button" title="Đính kèm file">📎</button>
+      <textarea id="input" rows="1" placeholder="Nhập tin nhắn..."></textarea>
+      <button id="send" class="btn-send" type="submit">Gửi</button>
+    </form>
+  </footer>
+
+  <script>
+    const KEY = "termux_ai_chat_v2";
+    const TEXT_EXTS = [
+      "txt", "js", "mjs", "cjs", "ts", "jsx", "tsx", "html", "htm", "css",
+      "json", "py", "java", "c", "cpp", "h", "hpp", "cs", "php", "rb", "go",
+      "rs", "sh", "bash", "sql", "md", "csv", "xml", "yaml", "yml", "ini",
+      "env", "log"
+    ];
+
+    const box = document.getElementById("box");
+    const scroll = document.getElementById("scroll");
+    const empty = document.getElementById("empty");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const send = document.getElementById("send");
+    const newBtn = document.getElementById("newBtn");
+    const fileBtn = document.getElementById("fileBtn");
+    const fileInput = document.getElementById("fileInput");
+    const attachPreview = document.getElementById("attachPreview");
+    const attachName = document.getElementById("attachName");
+    const removeFileBtn = document.getElementById("removeFileBtn");
+
+    let messages = JSON.parse(localStorage.getItem(KEY) || "[]");
+    let selectedFile = null;
+
+    function save() {
+      localStorage.setItem(KEY, JSON.stringify(messages));
+    }
+
+    function down() {
+      scroll.scrollTop = scroll.scrollHeight;
+    }
+
+    function resize() {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 140) + "px";
+    }
+
+    function isTextFile(file) {
+      if (file.type && (file.type.startsWith("text/") || file.type.includes("json") || file.type.includes("javascript") || file.type.includes("xml"))) {
+        return true;
+      }
+      const ext = (file.name.split(".").pop() || "").toLowerCase();
+      return TEXT_EXTS.includes(ext);
+    }
+
+    function updateAttachUI() {
+      if (!selectedFile) {
+        attachPreview.classList.remove("show");
+        attachName.textContent = "";
+        fileInput.value = "";
+        return;
+      }
+      attachName.textContent = `📎 ${selectedFile.name} (${Math.max(1, Math.round(selectedFile.size / 1024))} KB)`;
+      attachPreview.classList.add("show");
+    }
+
+    fileBtn.addEventListener("click", () => fileInput.click());
+
+    removeFileBtn.addEventListener("click", () => {
+      selectedFile = null;
+      updateAttachUI();
+    });
+
+    fileInput.addEventListener("change", () => {
+      const f = fileInput.files && fileInput.files[0];
+      if (!f) return;
+      if (f.size > 2 * 1024 * 1024) {
+        alert("File tối đa 2MB.");
+        fileInput.value = "";
+        return;
+      }
+      selectedFile = f;
+      updateAttachUI();
+    });
+
+    function copyText(text, btn) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          btn.textContent = "Đã sao chép";
+          setTimeout(() => (btn.textContent = "Sao chép"), 1500);
+        }).catch(() => fallbackCopy(text, btn));
+      } else {
+        fallbackCopy(text, btn);
+      }
+    }
+
+    function fallbackCopy(text, btn) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      btn.textContent = "Đã sao chép";
+      setTimeout(() => (btn.textContent = "Sao chép"), 1500);
+    }
+
+    function renderAssistantContent(container, text) {
+      const regex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+      let lastIndex = 0;
+      let match;
+
+      while ((match = regex.exec(text)) !== null) {
+        if (match.index > lastIndex) {
+          const plain = text.slice(lastIndex, match.index);
+          const pDiv = document.createElement("div");
+          pDiv.className = "text-part";
+          pDiv.textContent = plain;
+          container.appendChild(pDiv);
+        }
+
+        const lang = (match[1] || "code").trim();
+        const codeContent = match[2].replace(/\n$/, "");
+
+        const block = document.createElement("div");
+        block.className = "code-block";
+
+        const header = document.createElement("div");
+        header.className = "code-header";
+
+        const langLabel = document.createElement("span");
+        langLabel.textContent = lang;
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "copy-btn";
+        copyBtn.textContent = "Sao chép";
+        copyBtn.addEventListener("click", () => copyText(codeContent, copyBtn));
+
+        header.appendChild(langLabel);
+        header.appendChild(copyBtn);
+
+        const pre = document.createElement("pre");
+        const codeEl = document.createElement("code");
+        codeEl.textContent = codeContent;
+        pre.appendChild(codeEl);
+
+        block.appendChild(header);
+        block.appendChild(pre);
+        container.appendChild(block);
+
+        lastIndex = regex.lastIndex;
+      }
+
+      if (lastIndex < text.length) {
+        const rest = text.slice(lastIndex);
+        const pDiv = document.createElement("div");
+        pDiv.className = "text-part";
+        pDiv.textContent = rest;
+        container.appendChild(pDiv);
+      }
+    }
+
+    function addBubble(msg, isErr = false) {
+      const div = document.createElement("div");
+      div.className = `msg ${msg.role}${isErr ? " error" : ""}`;
+
+      if (msg.role === "assistant" && !isErr) {
+        renderAssistantContent(div, msg.content);
+      } else {
+        if (msg.content) {
+          const t = document.createElement("div");
+          t.textContent = msg.content;
+          div.appendChild(t);
+        }
+        if (msg.file) {
+          const badge = document.createElement("div");
+          badge.className = "file-badge";
+          badge.textContent = `📎 ${msg.file.name}`;
+          div.appendChild(badge);
+        }
+      }
+
+      box.appendChild(div);
+      down();
+      return div;
+    }
+
+    function render() {
+      box.innerHTML = "";
+      if (!messages.length) {
+        box.appendChild(empty);
+        return;
+      }
+      for (const m of messages) addBubble(m);
+    }
+
+    newBtn.addEventListener("click", () => {
+      messages = [];
+      save();
+      render();
+    });
+
+    input.addEventListener("input", resize);
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text && !selectedFile) return;
+
+      let filePayload = null;
+      if (selectedFile) {
+        const canReadText = isTextFile(selectedFile);
+        const textContent = canReadText ? await selectedFile.text() : null;
+        filePayload = {
+          name: selectedFile.name,
+          size: selectedFile.size,
+          isText: canReadText,
+          textContent
+        };
+      }
+
+      if (empty.parentNode) empty.remove();
+
+      const userMsg = {
+        role: "user",
+        content: text,
+        file: filePayload
+      };
+
+      messages.push(userMsg);
+      save();
+      addBubble(userMsg);
+
+      input.value = "";
+      selectedFile = null;
+      updateAttachUI();
+      resize();
+      send.disabled = true;
+
+      const loading = addBubble({ role: "assistant", content: "Đang trả lời..." });
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages })
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+          messages.pop();
+          save();
+          loading.textContent = "Lỗi: " + (data.error || "Không gọi được API.");
+          loading.classList.add("error");
+          return;
+        }
+
+        const aiMsg = { role: "assistant", content: data.reply };
+        loading.innerHTML = "";
+        renderAssistantContent(loading, aiMsg.content);
+        messages.push(aiMsg);
+        save();
+      } catch {
+        messages.pop();
+        save();
+        loading.textContent = "Lỗi kết nối tới server.";
+        loading.classList.add("error");
+      } finally {
+        send.disabled = false;
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
